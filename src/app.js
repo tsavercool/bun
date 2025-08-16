@@ -18,5 +18,6 @@ app.get('/live', (req, res) => {
 });
 
 app.listen(PORT, () => {
+    // Let the user know on the console that we are running and the port number
     console.log(`Server is running on port ${PORT}`);
 });
