@@ -15,7 +15,9 @@ RUN apk add --no-cache \
     curl \
     unzip \
     ca-certificates \
-    bash
+    bash \
+    libstdc++ \
+    libgcc
 
 RUN curl -fsSL https://bun.sh/install | bash
 
