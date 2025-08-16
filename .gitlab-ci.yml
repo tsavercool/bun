@@ -2,6 +2,7 @@ stages:
   - build
   - validate
   - commit
+  - sign
 
 variables:
   IMAGE_NAME: "bun-image"
@@ -160,6 +161,32 @@ determine_final_tag:
       - determine_tag.env
     reports:
       dotenv: determine_tag.env
+    expire_in: 1 day
+  only:
+    - main
+    - master
+    - merge_requests
+  tags:
+    - docker
+    - x86_64
+
+sign_image:
+  stage: sign
+  dependencies:
+    - push_image
+  script:
+    - echo "Signing Docker image with cosign..."
+    - export FINAL_TAG=$(cat final_image_tag.txt)
+    - export HARBOR_IMAGE="${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}"
+    - echo "Logging in to Harbor registry for cosign..."
+    - docker login ${HARBOR_URL}:${HARBOR_PORT} -u $HARBOR_USER -p $HARBOR_PASSWORD
+    - echo "$COSIGN_KEY" > cosign.key
+    - cosign sign --key cosign.key ${HARBOR_IMAGE}
+    - echo "Image signed successfully!"
+    - cosign verify --key cosign.key ${HARBOR_IMAGE} > cosign_verify.txt
+  artifacts:
+    paths:
+      - cosign_verify.txt
     expire_in: 1 day
   only:
     - main
