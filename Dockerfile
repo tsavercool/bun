@@ -12,8 +12,8 @@ RUN apk add --no-cache \
     curl
 
 RUN curl -fsSL https://bun.sh/install | bash
-RUN export BUN_INSTALL="$HOME/.bun"
-RUN export PATH="$BUN_INSTALL/bin:$PATH"
+RUN echo 'export BUN_INSTALL="$HOME/.bun"' >> $HOME/.bashrc
+RUN echo 'export PATH="$BUN_INSTALL/bin:$PATH"' >> $HOME/.bashrc
 
 # Set working directory
 WORKDIR /app
