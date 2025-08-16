@@ -91,12 +91,13 @@ push_image:
     - echo "Logging in to local Harbor Docker registry..."
     - docker login ${HARBOR_URL}:${HARBOR_PORT} -u $HARBOR_USER -p $HARBOR_PASSWORD
     # Check if tag exists and if image matches, exit; else increment revision if needed
+    - export IMAGE_TAG_WITH_BUN=$(cat image_tag.txt)
+    - BASE_TAG="${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}"
+    - FINAL_TAG="${IMAGE_TAG_WITH_BUN}"
+    - HARBOR_IMAGE="${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}"
     - |
-      export IMAGE_TAG_WITH_BUN=$(cat image_tag.txt)
-      BASE_TAG="${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}"
-      FINAL_TAG="${IMAGE_TAG_WITH_BUN}"
-      HARBOR_IMAGE="${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}"
       # Check if tag exists
+      echo "check if tag exists: ${FINAL_TAG}"
       TAG_EXISTS=$(curl -s -u $HARBOR_USER:$HARBOR_PASSWORD "http://${HARBOR_URL}/api/v2.0/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${FINAL_TAG}" | grep -c "digest")
       if [ "$TAG_EXISTS" -ne 0 ]; then
         # Get digest of local image
@@ -108,6 +109,7 @@ push_image:
           exit 0
         fi
       fi
+    - |
       # If not identical, increment revision until free tag found
       REV=0
       while [ "$TAG_EXISTS" -ne 0 ]; do
