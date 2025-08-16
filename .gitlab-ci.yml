@@ -19,19 +19,19 @@ build_image:
   script:
     - echo "Building Docker image with docker..."
     - docker build --build-arg GITLAB_REPO_URL=$CI_PROJECT_URL --build-arg LBL_IMAGE_TIER=$LBL_IMAGE_TIER -t ${IMAGE_NAME}:${IMAGE_TAG} .
-    # Extract Bun version
+    # Extract Bun version (or app version)
     - export BUN_VERSION=$(docker run --rm ${IMAGE_NAME}:${IMAGE_TAG} bun --version)
-    - 'echo Bun version: $BUN_VERSION'
-    # Use Bun version in image name/tag
-    - export IMAGE_TAG_WITH_BUN="bun-${BUN_VERSION}"
-    - docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN}
-    - docker save ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN} -o ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
-    - echo $IMAGE_TAG_WITH_BUN > image_tag.txt
+    - 'echo App version: $BUN_VERSION'
+    # Use app version as base tag
+    - export BASE_IMAGE_TAG="bun-${BUN_VERSION}"
+    - docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${IMAGE_NAME}:${BASE_IMAGE_TAG}
+    - docker save ${IMAGE_NAME}:${BASE_IMAGE_TAG} -o ${IMAGE_NAME}_${BASE_IMAGE_TAG}.tar
+    - echo $BASE_IMAGE_TAG > base_image_tag.txt
     - echo "Image built and saved successfully!"
     - docker images | grep ${IMAGE_NAME}
   artifacts:
     paths:
-      - image_tag.txt
+      - base_image_tag.txt
       - ${IMAGE_NAME}_*.tar
     expire_in: 1 day
   only:
@@ -47,11 +47,11 @@ test_image:
   script:
     - echo "Testing the built image..."
     - |
-      export IMAGE_TAG_WITH_BUN=$(cat image_tag.txt)
+      export BASE_IMAGE_TAG=$(cat base_image_tag.txt)
       pwd
       ls -l
-      docker load -i ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
-      CONTAINER_ID=$(docker run -d ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN})
+      docker load -i ${IMAGE_NAME}_${BASE_IMAGE_TAG}.tar
+      CONTAINER_ID=$(docker run -d ${IMAGE_NAME}:${BASE_IMAGE_TAG})
       echo "Container started with ID: $CONTAINER_ID"
       echo "Waiting ${TEST_WAIT_TIME} seconds to capture logs..."
       sleep ${TEST_WAIT_TIME}      
@@ -76,53 +76,91 @@ scan_image:
   dependencies:
     - build_image
   script:
-    - export IMAGE_TAG_WITH_BUN=$(cat image_tag.txt)
-    - docker load -i ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
-    - trivy image --exit-code 1 --severity HIGH,CRITICAL ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN}
+    - export BASE_IMAGE_TAG=$(cat base_image_tag.txt)
+    - docker load -i ${IMAGE_NAME}_${BASE_IMAGE_TAG}.tar
+    - trivy image --exit-code 1 --severity HIGH,CRITICAL ${IMAGE_NAME}:${BASE_IMAGE_TAG}
   allow_failure: true
 
-push_image:
-  stage: commit
+determine_final_tag:
+  stage: validate
   dependencies:
     - build_image
-    - test_image
-    - scan_image
   script:
-    - echo "Logging in to local Harbor Docker registry..."
-    - docker login ${HARBOR_URL}:${HARBOR_PORT} -u $HARBOR_USER -p $HARBOR_PASSWORD
-    # Check if tag exists and if image matches, exit; else increment revision if needed
-    - export IMAGE_TAG_WITH_BUN=$(cat image_tag.txt)
-    - BASE_TAG="${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}"
-    - FINAL_TAG="${IMAGE_TAG_WITH_BUN}"
-    - HARBOR_IMAGE="${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}"
+    - echo "Determining final image tag with revision handling..."
+    - export BASE_IMAGE_TAG=$(cat base_image_tag.txt)
+    - export HARBOR_BASE_URL="${HARBOR_URL}:${HARBOR_PORT}"
+    - export HARBOR_API_URL="${HARBOR_BASE_URL}/api/v2.0"
+    - export REPOSITORY_NAME="${HARBOR_PROJECT}/${IMAGE_NAME}"
+    
+    # Function to check if tag exists using Harbor API
     - |
-      # Check if tag exists
-      echo "check if tag exists: ${FINAL_TAG}"
-      # curl -s -v -u $HARBOR_USER:$HARBOR_PASSWORD "http://${HARBOR_URL}/api/v2.0/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${FINAL_TAG}"
-      TAG_EXISTS=$(curl -s -u $HARBOR_USER:$HARBOR_PASSWORD "http://${HARBOR_URL}/api/v2.0/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${FINAL_TAG}" || true | grep -c "digest")
-      echo "TAG_EXISTS: $TAG_EXISTS"
-      if [ "$TAG_EXISTS" -ne 0 ]; then
-        # Get digest of local image
-        LOCAL_DIGEST=$(docker images --digests --format '{{.Digest}}' ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN} | head -n1)
-        # Get digest of remote image
-        REMOTE_DIGEST=$(curl -s -u $HARBOR_USER:$HARBOR_PASSWORD "http://${HARBOR_URL}/api/v2.0/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${FINAL_TAG}" | grep -o '"digest":"[^"]*"' | head -n1 | cut -d'"' -f4)
-        if [ "$LOCAL_DIGEST" = "$REMOTE_DIGEST" ] && [ -n "$LOCAL_DIGEST" ]; then
-          echo "Image already exists in Harbor with identical digest: $FINAL_TAG"
-          exit 0
+      check_tag_exists() {
+        local tag_to_check="$1"
+        echo "Checking if tag exists: $tag_to_check"
+        
+        # Use Harbor API v2.0 to check if tag exists
+        # First, get a proper auth token or use basic auth
+        local response_code=$(curl -s -w "%{http_code}" -o /dev/null \
+          -u "${HARBOR_USER}:${HARBOR_PASSWORD}" \
+          "${HARBOR_API_URL}/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${tag_to_check}")
+        
+        echo "Response code for tag $tag_to_check: $response_code"
+        
+        if [ "$response_code" = "200" ]; then
+          return 0  # Tag exists
+        elif [ "$response_code" = "404" ]; then
+          return 1  # Tag doesn't exist
+        else
+          echo "Warning: Unexpected response code $response_code, assuming tag doesn't exist"
+          return 1
         fi
-      fi
+      }
+    
+    # Determine final tag with revision
     - |
-      # If not identical, increment revision until free tag found
-      REV=0
-      while [ "$TAG_EXISTS" -ne 0 ]; do
-        REV=$((REV+1))
-        FINAL_TAG="${IMAGE_TAG_WITH_BUN}-r${REV}"
-        TAG_EXISTS=$(curl -s -u $HARBOR_USER:$HARBOR_PASSWORD "http://${HARBOR_URL}/api/v2.0/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${FINAL_TAG}" | grep -c "digest")
-      done
-    - 'echo "Using tag: $FINAL_TAG"'
-    - docker tag ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN} ${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}
-    - docker push ${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}
-    - echo "Image pushed successfully!"
+      FINAL_TAG="${BASE_IMAGE_TAG}"
+      REVISION=0
+      
+      echo "Starting with base tag: $FINAL_TAG"
+      
+      # Check if base tag exists, if so, start adding revisions
+      if check_tag_exists "$FINAL_TAG"; then
+        echo "Base tag $FINAL_TAG already exists, finding next available revision..."
+        REVISION=1
+        
+        while true; do
+          CANDIDATE_TAG="${BASE_IMAGE_TAG}-r${REVISION}"
+          echo "Checking candidate tag: $CANDIDATE_TAG"
+          
+          if ! check_tag_exists "$CANDIDATE_TAG"; then
+            FINAL_TAG="$CANDIDATE_TAG"
+            echo "Found available tag: $FINAL_TAG"
+            break
+          else
+            echo "Tag $CANDIDATE_TAG already exists, trying next revision..."
+            REVISION=$((REVISION + 1))
+            
+            # Safety check to prevent infinite loop
+            if [ $REVISION -gt 99 ]; then
+              echo "ERROR: Too many revisions (>99), something might be wrong!"
+              exit 1
+            fi
+          fi
+        done
+      else
+        echo "Base tag $FINAL_TAG is available, using it without revision"
+      fi
+      
+      echo "Final tag determined: $FINAL_TAG"
+      echo "$FINAL_TAG" > final_image_tag.txt
+      echo "FINAL_TAG=$FINAL_TAG" >> determine_tag.env
+  artifacts:
+    paths:
+      - final_image_tag.txt
+      - determine_tag.env
+    reports:
+      dotenv: determine_tag.env
+    expire_in: 1 day
   only:
     - main
     - master
@@ -131,17 +169,64 @@ push_image:
     - docker
     - x86_64
 
+push_image:
+  stage: commit
+  dependencies:
+    - build_image
+    - test_image
+    - scan_image
+    - determine_final_tag
+  script:
+    - echo "Logging in to local Harbor Docker registry..."
+    - docker login ${HARBOR_URL}:${HARBOR_PORT} -u $HARBOR_USER -p $HARBOR_PASSWORD
+    
+    # Load the image and get tags
+    - export BASE_IMAGE_TAG=$(cat base_image_tag.txt)
+    - export FINAL_TAG=$(cat final_image_tag.txt)
+    - export HARBOR_IMAGE="${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}"
+    
+    - echo "Loading image with base tag: $BASE_IMAGE_TAG"
+    - docker load -i ${IMAGE_NAME}_${BASE_IMAGE_TAG}.tar
+    
+    - echo "Tagging image for push: $HARBOR_IMAGE"
+    - docker tag ${IMAGE_NAME}:${BASE_IMAGE_TAG} ${HARBOR_IMAGE}
+    
+    - echo "Pushing image with final tag: $FINAL_TAG"
+    - docker push ${HARBOR_IMAGE}
+    - echo "Image pushed successfully with tag: $FINAL_TAG"
+    
+    # Optional: Also push latest if this is from main/master
+    - |
+      if [[ "$CI_COMMIT_REF_NAME" == "main" || "$CI_COMMIT_REF_NAME" == "master" ]]; then
+        echo "Pushing latest tag for main/master branch..."
+        LATEST_IMAGE="${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:latest"
+        docker tag ${IMAGE_NAME}:${BASE_IMAGE_TAG} ${LATEST_IMAGE}
+        docker push ${LATEST_IMAGE}
+        echo "Latest tag pushed successfully!"
+      fi
+  only:
+    - main
+    - master
+    - merge_requests
+  tags:
+    - docker
+    - x86_64
+
+  # Optional cleanup job
   # cleanup_artifacts:
   #   stage: cleanup
   #   script:
-  #     - echo "Cleaning up image artifact..."
-  #     - rm -f ${IMAGE_NAME}_${IMAGE_TAG}.tar
+  #     - echo "Cleaning up image artifacts..."
+  #     - rm -f ${IMAGE_NAME}_*.tar
+  #     - rm -f *.txt
   #     - echo "Cleanup completed!"
   #   dependencies:
   #     - build_image
+  #     - determine_final_tag
   #   when: always
   #   only:
   #     - main
+  #     - master
   #     - merge_requests
   #   tags:
   #     - docker
