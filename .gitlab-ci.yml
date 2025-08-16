@@ -23,7 +23,7 @@ build_image:
     - export BUN_VERSION=$(docker run --rm ${IMAGE_NAME}:${IMAGE_TAG} bun --version)
     - 'echo Bun version: $BUN_VERSION'
     # Use Bun version in image name/tag
-    - export IMAGE_TAG_WITH_BUN="v1-bun${BUN_VERSION}"
+    - export IMAGE_TAG_WITH_BUN="bun-${BUN_VERSION}"
     - docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN}
     - docker save ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN} -o ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
     - echo "Image built and saved successfully!"
