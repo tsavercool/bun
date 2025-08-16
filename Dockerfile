@@ -7,7 +7,7 @@ LABEL org.opencontainers.image.source=$GITLAB_REPO_URL
 LABEL org.devexp.image.tier=$LBL_IMAGE_TIER
 
 # Setup environment
-ENV BUN_INSTALL="/root/.bun"
+ENV BUN_INSTALL="/usr/local"
 ENV PATH="$BUN_INSTALL/bin:$PATH"
 
 # Install basic utilities and Node.js
