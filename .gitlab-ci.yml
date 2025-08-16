@@ -19,13 +19,18 @@ build_image:
   script:
     - echo "Building Docker image with docker..."
     - docker build --build-arg GITLAB_REPO_URL=$CI_PROJECT_URL --build-arg LBL_IMAGE_TIER=$LBL_IMAGE_TIER -t ${IMAGE_NAME}:${IMAGE_TAG} .
-    - echo "Saving Docker image as artifact..."
-    - docker save ${IMAGE_NAME}:${IMAGE_TAG} -o ${IMAGE_NAME}_${IMAGE_TAG}.tar
+    # Extract Bun version
+    - export BUN_VERSION=$(docker run --rm ${IMAGE_NAME}:${IMAGE_TAG} bun --version)
+    - echo "Bun version: $BUN_VERSION"
+    # Use Bun version in image name/tag
+    - export IMAGE_TAG_WITH_BUN="v1-bun${BUN_VERSION}"
+    - docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN}
+    - docker save ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN} -o ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
     - echo "Image built and saved successfully!"
     - docker images | grep ${IMAGE_NAME}
   artifacts:
     paths:
-      - ${IMAGE_NAME}_${IMAGE_TAG}.tar
+      - ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
     expire_in: 1 day
   only:
     - main
@@ -40,7 +45,7 @@ test_image:
   script:
     - echo "Testing the built image..."
     - |
-      CONTAINER_ID=$(docker run -d ${IMAGE_NAME}:${IMAGE_TAG})
+      CONTAINER_ID=$(docker run -d ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN})
       echo "Container started with ID: $CONTAINER_ID"
       echo "Waiting ${TEST_WAIT_TIME} seconds to capture logs..."
       sleep ${TEST_WAIT_TIME}      
@@ -66,7 +71,7 @@ scan_image:
     - build_image
   script:
     - docker load -i ${IMAGE_NAME}_${IMAGE_TAG}.tar
-    - trivy image --exit-code 1 --severity HIGH,CRITICAL ${IMAGE_NAME}:${IMAGE_TAG}
+    - trivy image --exit-code 1 --severity HIGH,CRITICAL ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}
   allow_failure: true
 
 push_image:
@@ -78,11 +83,34 @@ push_image:
   script:
     - echo "Logging in to local Harbor Docker registry..."
     - docker login ${HARBOR_URL}:${HARBOR_PORT} -u $HARBOR_USER -p $HARBOR_PASSWORD
-    - echo "Tagging image for Harbor..."
-    - docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${IMAGE_TAG}
-    - echo "Pushing image to Harbor..."
-    - docker push ${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${IMAGE_TAG}
-    - echo "Image pushed successfully!"
+    # Check if tag exists and if image matches, exit; else increment revision if needed
+    - |
+      BASE_TAG="${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}"
+      FINAL_TAG="${IMAGE_TAG_WITH_BUN}"
+      HARBOR_IMAGE="${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}"
+      # Check if tag exists
+      TAG_EXISTS=$(curl -s -u $HARBOR_USER:$HARBOR_PASSWORD "http://${HARBOR_URL}/api/v2.0/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${FINAL_TAG}" | grep -c "digest")
+      if [ "$TAG_EXISTS" -ne 0 ]; then
+        # Get digest of local image
+        LOCAL_DIGEST=$(docker images --digests --format '{{.Digest}}' ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN} | head -n1)
+        # Get digest of remote image
+        REMOTE_DIGEST=$(curl -s -u $HARBOR_USER:$HARBOR_PASSWORD "http://${HARBOR_URL}/api/v2.0/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${FINAL_TAG}" | grep -o '"digest":"[^"]*"' | head -n1 | cut -d'"' -f4)
+        if [ "$LOCAL_DIGEST" = "$REMOTE_DIGEST" ] && [ -n "$LOCAL_DIGEST" ]; then
+          echo "Image already exists in Harbor with identical digest: $FINAL_TAG"
+          exit 0
+        fi
+      fi
+      # If not identical, increment revision until free tag found
+      REV=0
+      while [ "$TAG_EXISTS" -ne 0 ]; do
+        REV=$((REV+1))
+        FINAL_TAG="${IMAGE_TAG_WITH_BUN}-r${REV}"
+        TAG_EXISTS=$(curl -s -u $HARBOR_USER:$HARBOR_PASSWORD "http://${HARBOR_URL}/api/v2.0/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${FINAL_TAG}" | grep -c "digest")
+      done
+      echo "Using tag: $FINAL_TAG"
+      docker tag ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN} ${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}
+      docker push ${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}
+      echo "Image pushed successfully!"
   only:
     - main
     - master
