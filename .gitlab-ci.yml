@@ -4,15 +4,15 @@ stages:
   - commit
 
 variables:
-  IMAGE_NAME: "test-app"
-  IMAGE_TAG: "v2"
+  IMAGE_NAME: "bun-image"
+  IMAGE_TAG: "v1"
   LBL_IMAGE_TIER: "1"
   HARBOR_URL: "harbor.local"
   HARBOR_PORT: "80"
   HARBOR_PROJECT: "library"
   # HARBOR_USER: "me" # deployed via GitLab CI/CD secret
   # HARBOR_PASSWORD: "your_password" # deployed via GitLab CI/CD secret
-  TEST_WAIT_TIME: "3" # seconds to wait for container logs
+  TEST_WAIT_TIME: "5" # seconds to wait for container logs
 
 build_image:
   stage: build
@@ -29,6 +29,7 @@ build_image:
     expire_in: 1 day
   only:
     - main
+    - master
     - merge_requests
   tags:
     - docker
@@ -53,6 +54,7 @@ test_image:
     - build_image
   only:
     - main
+    - master
     - merge_requests
   tags:
     - docker
@@ -83,6 +85,7 @@ push_image:
     - echo "Image pushed successfully!"
   only:
     - main
+    - master
     - merge_requests
   tags:
     - docker
