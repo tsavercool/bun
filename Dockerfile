@@ -8,8 +8,8 @@ LABEL org.devexp.image.tier=$LBL_IMAGE_TIER
 
 # Install basic utilities and Node.js
 RUN apk add --no-cache \
-    curl \
     bash \
+    curl
 
 RUN curl -fsSL https://bun.sh/install | bash
 
