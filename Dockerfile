@@ -8,10 +8,14 @@ LABEL org.devexp.image.tier=$LBL_IMAGE_TIER
 
 # Install basic utilities and Node.js
 RUN apk add --no-cache \
-    bash \
-    curl
+    curl \
+    unzip \
+    ca-certificates \
+    libstdc++ \
+    tini
 
 RUN curl -fsSL https://bun.sh/install | sh
+
 ENV BUN_INSTALL="/root/.bun"
 ENV PATH="$BUN_INSTALL/bin:$PATH"
 
