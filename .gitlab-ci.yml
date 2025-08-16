@@ -26,6 +26,8 @@ build_image:
     - export IMAGE_TAG_WITH_BUN="bun-${BUN_VERSION}"
     - docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN}
     - docker save ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN} -o ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
+    - pwd
+    - ls -l
     - echo "Image built and saved successfully!"
     - docker images | grep ${IMAGE_NAME}
   artifacts:
