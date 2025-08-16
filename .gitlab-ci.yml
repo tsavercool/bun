@@ -98,7 +98,7 @@ push_image:
     - |
       # Check if tag exists
       echo "check if tag exists: ${FINAL_TAG}"
-      curl -s -u $HARBOR_USER:$HARBOR_PASSWORD "http://${HARBOR_URL}/api/v2.0/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${FINAL_TAG}"
+      curl -s -v -u $HARBOR_USER:$HARBOR_PASSWORD "http://${HARBOR_URL}/api/v2.0/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${FINAL_TAG}"
       TAG_EXISTS=$(curl -s -u $HARBOR_USER:$HARBOR_PASSWORD "http://${HARBOR_URL}/api/v2.0/projects/${HARBOR_PROJECT}/repositories/${IMAGE_NAME}/artifacts/${FINAL_TAG}" | grep -c "digest")
       echo "TAG_EXISTS: $TAG_EXISTS"
       if [ "$TAG_EXISTS" -ne 0 ]; then
