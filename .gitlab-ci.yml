@@ -181,9 +181,10 @@ sign_image:
     - echo "Logging in to Harbor registry for cosign..."
     - docker login ${HARBOR_URL}:${HARBOR_PORT} -u $HARBOR_USER -p $HARBOR_PASSWORD
     - echo "$COSIGN_KEY" > cosign.key
+    - echo "$COSIGN_PUB" > cosign.pub
     - cosign sign --key cosign.key ${HARBOR_IMAGE} -y
     - echo "Image signed successfully!"
-    - cosign verify --key cosign.key ${HARBOR_IMAGE} > cosign_verify.txt
+    - cosign verify --key cosign.pub ${HARBOR_IMAGE} > cosign_verify.txt
   artifacts:
     paths:
       - cosign_verify.txt
