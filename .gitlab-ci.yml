@@ -51,7 +51,7 @@ test_image:
       pwd
       ls -l
       docker load -i ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
-      CONTAINER_ID=$(docker run -d ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN})
+      CONTAINER_ID=$(docker run -d ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN})
       echo "Container started with ID: $CONTAINER_ID"
       echo "Waiting ${TEST_WAIT_TIME} seconds to capture logs..."
       sleep ${TEST_WAIT_TIME}      
