@@ -26,13 +26,13 @@ build_image:
     - export IMAGE_TAG_WITH_BUN="bun-${BUN_VERSION}"
     - docker tag ${IMAGE_NAME}:${IMAGE_TAG} ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN}
     - docker save ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN} -o ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
-    - pwd
-    - ls -l
+    - echo $IMAGE_TAG_WITH_BUN > image_tag.txt
     - echo "Image built and saved successfully!"
     - docker images | grep ${IMAGE_NAME}
   artifacts:
     paths:
-      - ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
+      - image_tag.txt
+      - ${IMAGE_NAME}_*.tar
     expire_in: 1 day
   only:
     - main
@@ -47,6 +47,7 @@ test_image:
   script:
     - echo "Testing the built image..."
     - |
+      export IMAGE_TAG_WITH_BUN=$(cat image_tag.txt)
       CONTAINER_ID=$(docker run -d ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN})
       echo "Container started with ID: $CONTAINER_ID"
       echo "Waiting ${TEST_WAIT_TIME} seconds to capture logs..."
@@ -72,7 +73,8 @@ scan_image:
   dependencies:
     - build_image
   script:
-    - docker load -i ${IMAGE_NAME}_${IMAGE_TAG}.tar
+    - export IMAGE_TAG_WITH_BUN=$(cat image_tag.txt)
+    - docker load -i ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
     - trivy image --exit-code 1 --severity HIGH,CRITICAL ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}
   allow_failure: true
 
@@ -87,6 +89,7 @@ push_image:
     - docker login ${HARBOR_URL}:${HARBOR_PORT} -u $HARBOR_USER -p $HARBOR_PASSWORD
     # Check if tag exists and if image matches, exit; else increment revision if needed
     - |
+      export IMAGE_TAG_WITH_BUN=$(cat image_tag.txt)
       BASE_TAG="${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}"
       FINAL_TAG="${IMAGE_TAG_WITH_BUN}"
       HARBOR_IMAGE="${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}"
