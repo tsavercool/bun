@@ -78,7 +78,7 @@ scan_image:
   script:
     - export IMAGE_TAG_WITH_BUN=$(cat image_tag.txt)
     - docker load -i ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}.tar
-    - trivy image --exit-code 1 --severity HIGH,CRITICAL ${IMAGE_NAME}_${IMAGE_TAG_WITH_BUN}
+    - trivy image --exit-code 1 --severity HIGH,CRITICAL ${IMAGE_NAME}:${IMAGE_TAG_WITH_BUN}
   allow_failure: true
 
 push_image:
