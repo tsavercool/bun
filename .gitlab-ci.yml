@@ -185,15 +185,15 @@ push_image:
     - export FINAL_TAG=$(cat final_image_tag.txt)
     - export HARBOR_IMAGE="${HARBOR_URL}:${HARBOR_PORT}/${HARBOR_PROJECT}/${IMAGE_NAME}:${FINAL_TAG}"
     
-    - echo "Loading image with base tag: $BASE_IMAGE_TAG"
+    - 'echo "Loading image with base tag: $BASE_IMAGE_TAG"'
     - docker load -i ${IMAGE_NAME}_${BASE_IMAGE_TAG}.tar
     
-    - echo "Tagging image for push: $HARBOR_IMAGE"
+    - 'echo "Tagging image for push: $HARBOR_IMAGE"'
     - docker tag ${IMAGE_NAME}:${BASE_IMAGE_TAG} ${HARBOR_IMAGE}
     
-    - echo "Pushing image with final tag: $FINAL_TAG"
+    - 'echo "Pushing image with final tag: $FINAL_TAG"'
     - docker push ${HARBOR_IMAGE}
-    - echo "Image pushed successfully with tag: $FINAL_TAG"
+    - 'echo "Image pushed successfully with tag: $FINAL_TAG"'
     
     # Optional: Also push latest if this is from main/master
     - |
